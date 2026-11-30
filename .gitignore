@@ -1,0 +1,15 @@
+# paper PDF (not ours to redistribute)
+*.pdf
+# upstream checkout and simulator artifacts
+hartbreaker/
+simulators/
+*.vcd
+*.fst
+*.log
+# raw campaign output (keep summaries only)
+campaigns/*/raw/
+__pycache__/
+.venv/
+run-data/
+bug_backup/
+scripts/.generated/

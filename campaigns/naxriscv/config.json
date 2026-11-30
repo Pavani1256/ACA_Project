@@ -1,0 +1,10 @@
+{
+  "cpu": "NaxRiscv (out-of-order, 3 harts in upstream's setup)",
+  "role": "main target; paper bug N1 = illegal load-load reordering (CoRR, PPO rule 1)",
+  "profile": "naxriscv_mcm",
+  "upstream_design": "naxriscv",
+  "verifier": "Dartagnan (rp.VERIFY_MEMORY_TRACE='dat'), address registers on",
+  "memops_between_sync_anchors": 70,
+  "fence_weight": 0.1,
+  "requires": "NaxRiscv pinned to a commit BEFORE the N1 fix (NAX_COMMIT)"
+}

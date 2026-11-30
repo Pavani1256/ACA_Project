@@ -1,0 +1,9 @@
+{
+  "cpu": "Rocket (in-order, dual-hart config 'dualrocket')",
+  "role": "control; paper found no bugs, so any violation here would be a false positive or tool problem",
+  "profile": "rocket_mcm",
+  "upstream_design": "dualrocket",
+  "verifier": "upstream custom solver, on-the-fly addresses",
+  "memops_between_sync_anchors": 5,
+  "fence_weight": 0.1
+}

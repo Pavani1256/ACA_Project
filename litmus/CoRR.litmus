@@ -1,0 +1,10 @@
+RISCV CoRR
+"Coherence of read-read (PPO rule 1): second load of x must not see older value. FORBIDDEN. This is the class of bugs B1/N1 in the paper."
+{
+0:x5=x;
+1:x5=x;
+}
+ P0          | P1          ;
+ ori x7,x0,1 | lw x8,0(x5) ;
+ sw x7,0(x5) | lw x9,0(x5) ;
+exists (1:x8=1 /\ 1:x9=0)
