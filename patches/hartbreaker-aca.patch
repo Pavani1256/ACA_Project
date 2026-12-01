@@ -1,0 +1,136 @@
+diff --git a/hartattack/hartattack/mcm/dartagnan.py b/hartattack/hartattack/mcm/dartagnan.py
+index c71ebd4..44c9da7 100644
+--- a/hartattack/hartattack/mcm/dartagnan.py
++++ b/hartattack/hartattack/mcm/dartagnan.py
+@@ -183,6 +183,20 @@ class DartagnanSolve:
+                 litmus_reg = self._get_next_reg(hartid)
+                 hartregs += f"{hartid}:x{litmus_reg}={litmus_addr}; "
+                 self.addr_to_reg[hartid][addr] = f"x{litmus_reg}"
++            # [ACA-addrfix] addresses this hart really accessed (after correction) that are
++            # missing from its address-register map
++            for memop in self.step_memops.get(hartid, {}).values():
++                addr = memop.dest
++                if addr is None or addr in self.addr_to_reg[hartid]:
++                    continue
++                if addr not in arch_addr_to_litmus_addr:
++                    litmus_addr = next(alphabet_iter)
++                    while litmus_addr in ("d", "w", "i", "r"):
++                        litmus_addr = next(alphabet_iter)
++                    arch_addr_to_litmus_addr[addr] = litmus_addr
++                litmus_reg = self._get_next_reg(hartid)
++                hartregs += f"{hartid}:x{litmus_reg}={arch_addr_to_litmus_addr[addr]}; "
++                self.addr_to_reg[hartid][addr] = f"x{litmus_reg}"
+             ret.append(hartregs)
+         ret += ["}"]
+         # extend limus
+diff --git a/hartattack/hartattack/rtlsim/fuzzsim.py b/hartattack/hartattack/rtlsim/fuzzsim.py
+index 377d1d8..3205752 100644
+--- a/hartattack/hartattack/rtlsim/fuzzsim.py
++++ b/hartattack/hartattack/rtlsim/fuzzsim.py
+@@ -138,8 +138,11 @@ def _runsim_naxriscv(
+     # host (the naxriscv container is a sibling via the Docker socket, not
+     # nested, so /tmp inside the run container is invisible to it).
+     with tempfile.TemporaryDirectory(dir=os.environ.get("HARTATTACK_DATADIR", None)) as tmp_dir:
++        os.environ["ACA_CUR_ELF"] = elf_name  # [ACA-addrfix] lets the parser log which program
++        import uuid  # [ACA-killonto] name the container so it can be removed on timeout
++        cname = f"aca_nax_{uuid.uuid4().hex[:12]}"
+         docker_cmd = [
+-            "docker", "run", "--rm",
++            "docker", "run", "--rm", "--name", cname,
+             "-v", f"{elf_dir}:/elf:Z",
+             "-v", f"{tmp_dir}:/output:Z",
+             "naxriscv:v1",
+@@ -158,6 +161,11 @@ def _runsim_naxriscv(
+         except subprocess.TimeoutExpired as e:
+             timed_out = True
+             log_output = (e.stdout or b"").decode("utf-8", errors="replace") + (e.stderr or b"").decode("utf-8", errors="replace")
++            # [ACA-killonto] killing the docker client does not stop the container: remove it,
++            # then make its root-owned output removable so the temp dir cleanup succeeds
++            subprocess.run(["docker", "rm", "-f", cname], capture_output=True)
++            subprocess.run(["docker", "run", "--rm", "-v", f"{tmp_dir}:/output:Z", "naxriscv:v1",
++                            "bash", "-c", "chmod -R 777 /output"], capture_output=True)
+ 
+         if timed_out:
+             return False, f"simulation timed out\n{log_output}"
+@@ -167,6 +175,10 @@ def _runsim_naxriscv(
+         # Read tracer.log from the mounted output (written by sbt inside container)
+         tracer_path = os.path.join(tmp_dir, "logs", elf_name, "tracer.log")
+         if os.path.exists(tracer_path):
++            if os.environ.get("ACA_KEEP_TRACES"):  # [ACA] keep raw NaxRiscv trace for triage
++                os.makedirs(os.environ["ACA_KEEP_TRACES"], exist_ok=True)
++                shutil.copy(tracer_path, os.path.join(os.environ["ACA_KEEP_TRACES"], elf_name + ".tracer.log"))
++                shutil.copy(elfpath, os.path.join(os.environ["ACA_KEEP_TRACES"], elf_basename))
+             with open(tracer_path, "r") as f:
+                 return True, f.read()
+         return False, f"tracer.log not found at {tracer_path}\ntmp_dir contents: \n{log_output}"
+diff --git a/hartattack/hartattack/rtlsim/parsesim.py b/hartattack/hartattack/rtlsim/parsesim.py
+index 6533a67..c8206be 100644
+--- a/hartattack/hartattack/rtlsim/parsesim.py
++++ b/hartattack/hartattack/rtlsim/parsesim.py
+@@ -125,6 +125,15 @@ def parse_naxriscv(
+     Parse the output of the naxriscv core simulation"""
+ 
+     load_pcs = mcmstate.get_all_load_addrs()
++    import os
++    _aca_fix = bool(os.environ.get("ACA_FIX_ADDRS"))  # [ACA-addrfix]
++    _aca_hw_addr = {}
++    _aca_store_pcs = set()
++    if _aca_fix:
++        from ..mcm.memops import Store as _AcaStore
++        _aca_store_pcs = {m.exec_addr + 0x80000000 for st in mcmstate.steps
++                          for ms in st.step_memops.values() for m in ms.values()
++                          if isinstance(m, _AcaStore)}
+     int_reg_dump: dict[int, list[int]] = {}
+     float_reg_dump: dict[int, list[int]] = {}
+     int_parsing_done: dict[int, bool] = {}
+@@ -186,10 +195,50 @@ def parse_naxriscv(
+                     f"No rv load exe found for rv load com at idx {load_com_idx}"
+                 )
+                 mcmstate.outcome[pc_val] = load_exe_val
++                if _aca_fix:  # [ACA-addrfix] hardware address of this load/AMO
++                    _aca_hw_addr[pc_val] = int(load_exe_match.group(3), 16)
++            elif _aca_fix and pc_val in _aca_store_pcs:  # [ACA-addrfix] store address
++                for prev_idx in range(commit_idx - 1, max(-1, commit_idx - 200), -1):
++                    prev_line = sim_output[prev_idx]
++                    if prev_line.startswith(f"rv commit {hartid} "):
++                        break
++                    m = re.match(r"rv store com (\d+) \d+ \d+ ([0-9a-fA-F]+)", prev_line)
++                    if m and int(m.group(1)) == hartid:
++                        _aca_hw_addr[pc_val] = int(m.group(2), 16)
++                        break
+ 
++    if _aca_fix:
++        _aca_apply_addr_fix(mcmstate, _aca_hw_addr)
+     return int_reg_dump, float_reg_dump
+ 
+ 
++def _aca_apply_addr_fix(mcmstate, hw_addr):
++    """[ACA-addrfix] Hartbreaker's recorded target address (memop.dest) sometimes differs
++    from the address the generated program really accesses (confirmed with Spike on the
++    same ELF). Replace dest with the address NaxRiscv used, so the litmus test describes
++    the program that ran. Each correction is logged to $ACA_ADDR_FIX_LOG."""
++    import json, os
++    fixes = []
++    for step_idx, step in enumerate(mcmstate.steps):
++        for hartid, memops in step.step_memops.items():
++            for memop in memops.values():
++                pc = memop.exec_addr + 0x80000000
++                hw = hw_addr.get(pc)
++                if hw is None or memop.dest is None:
++                    continue
++                hw -= 0x80000000  # memop.dest is an offset from the memory base (SPIKE_STARTADDR)
++                if hw == memop.dest:
++                    continue
++                fixes.append(dict(step=step_idx, hart=hartid, pc=hex(pc), op=memop.instr_str,
++                                  hb=hex(memop.dest), hw=hex(hw), offsets=True))
++                memop.dest = hw
++    log = os.environ.get("ACA_ADDR_FIX_LOG")
++    if log and fixes:
++        with open(log, "a") as f:
++            f.write(json.dumps(dict(elf=os.environ.get("ACA_CUR_ELF"), n=len(fixes), fixes=fixes)) + "\n")
++    mcmstate.aca_addr_fixes = fixes
++
++
+ def parse_toooba(
+     sim_output: list[str], corestates: dict[int, "CoreState"], mcmstate: "MCMState"
+ ) -> tuple[dict[int, list[int]], dict[int, list[int]]]:

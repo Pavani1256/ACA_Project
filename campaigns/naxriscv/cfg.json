@@ -1,0 +1,16 @@
+{
+    "misaligned_data_supported": false,
+    "privlvs": "msu",
+    "mmu": "sv39",
+    "marchflags": "-march=rv64gc -mabi=lp64",
+    "bootaddr": "0x80000000",
+    "simname": "none",
+    "hartids": [0, 1, 2],
+    "corename": "naxriscv",
+    "wfi_u_mode": false,
+    "simulator": "naxriscv",
+    "medeleg": "0xb309",
+    "mideleg": "0x222",
+    "clint": "0x10010000",
+    "rvext": []
+}

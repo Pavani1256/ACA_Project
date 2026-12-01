@@ -1,10 +1,21 @@
 {
-  "cpu": "NaxRiscv (out-of-order, 3 harts in upstream's setup)",
-  "role": "main target; paper bug N1 = illegal load-load reordering (CoRR, PPO rule 1)",
-  "profile": "naxriscv_mcm",
-  "upstream_design": "naxriscv",
-  "verifier": "Dartagnan (rp.VERIFY_MEMORY_TRACE='dat'), address registers on",
-  "memops_between_sync_anchors": 70,
-  "fence_weight": 0.1,
-  "requires": "NaxRiscv pinned to a commit BEFORE the N1 fix (NAX_COMMIT)"
+  "cpu": "NaxRiscv (out-of-order; 3 harts for MCM runs, 2 for interrupt runs, set by upstream fuzzsim.py)",
+  "profiles": {
+    "naxriscv_mcm": {
+      "bug": "N1 = load-load coherence (CoRR) violation, NaxRiscv issue #147, still open on master",
+      "verifier": "Dartagnan (rp.VERIFY_MEMORY_TRACE='dat'), address registers on",
+      "signal": "outcome mcm_violation; analysis/classify_run.py -> N1_CANDIDATE",
+      "memops_between_sync_anchors": 70,
+      "fence_weight": 0.1,
+      "simulator_cfg": "campaigns/naxriscv/cfg.json (hartids [0,1,2])",
+      "upstream_fixes": "address correction from trace (ACA_FIX_ADDRS), see notes/addr_mismatch_rootcause.md"
+    },
+    "naxriscv_int": {
+      "bug": "N2 = interrupt bug: the core hangs",
+      "verifier": "none (MCM off); interrupt fuzzing, JIT scenarios, SKIP_NO_INTERRUPT, CLINT quirk tolerated (as upstream configure_design('naxriscv_int'))",
+      "signal": "outcome rtl_timeout (simulation hits Hartbreaker's 10-minute limit)",
+      "simulator_cfg": "campaigns/naxriscv/cfg_int.json (hartids [0,1])"
+    }
+  },
+  "requires": "nothing pinned: NaxRiscv master still has N1 (see notes/n1_status.md)"
 }

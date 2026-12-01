@@ -1,0 +1,12 @@
+RISCV N1
+"Pattern of NaxRiscv issue #147 (paper bug N1): hart 0 stores x=1 then loads x twice; hart 1 stores x=2. Reading 2 then the older 1 is FORBIDDEN (coherence: own store is before 2, so a later load cannot go back to 1)."
+{
+0:x5=x;
+1:x5=x;
+}
+ P0          | P1          ;
+ ori x7,x0,1 | ori x7,x0,2 ;
+ sw x7,0(x5) | sw x7,0(x5) ;
+ lw x8,0(x5) |             ;
+ lw x9,0(x5) |             ;
+exists (0:x8=2 /\ 0:x9=1)

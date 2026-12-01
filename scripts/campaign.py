@@ -10,7 +10,7 @@ upstream's program generation + RTL simulation + MCM verification
   - one JSON line per tested program (seed, outcome, duration, wall time),
     so analysis/summarize.py can compute throughput and time-to-exposure.
 
-Not run yet: written against upstream commit 414d2f5 (see README).
+Written against upstream commit 414d2f5 (see README).
 """
 import argparse
 import json
@@ -45,6 +45,17 @@ def _set_profile(name, args):
         rp.VERIFY_MEMORY_TRACE = "dat"  # Dartagnan backend
         rp.MAX_N_CONSECUTIVE_MEMOPS = 70
         boosters[ISAInstrClass.AMO64] = 0.1
+    elif name == "naxriscv_int":  # == upstream configure_design('naxriscv_int'): bug N2
+        design = "naxriscv"
+        rp.FUZZ_MCM = False
+        rp.USE_ADDR_REGS = False
+        rp.FUZZ_INTERRUPT = True
+        rp.SKIP_NO_INTERRUPT = True
+        rp.JIT_SCENARIO = True
+        rp.MAX_N_CONSECUTIVE_MEMOPS = 70
+        from hartattack.toleratebugs import tolerate_bug_for_bug_timing
+        tolerate_bug_for_bug_timing("naxriscv", "n1", True)  # tolerate known CLINT bug, as upstream
+        return design, boosters  # upstream's TTE weights unchanged (no fence/mem boost)
     elif name == "rocket_mcm":  # control: in-order core, no bug expected
         design = "dualrocket"
         rp.USE_ADDR_REGS = False
@@ -69,7 +80,7 @@ def classify(ret):
         return "mcm_violation"  # Dartagnan: observed outcome forbidden by RVWMO
     if "MCM mismatch" in ret:
         return "mcm_hang" if "hang" in ret else "mcm_mismatch"  # custom solver
-    if "simulation timed out" in ret:
+    if "simulation timed out" in ret or "timeout" in ret.lower():
         return "rtl_timeout"  # likely control-flow bug / hang
     return "error"
 
@@ -79,7 +90,7 @@ BUG_OUTCOMES = {"mcm_violation", "mcm_mismatch", "rtl_timeout"}
 
 def main():
     ap = argparse.ArgumentParser(description="Restricted Hartbreaker campaign")
-    ap.add_argument("profile", choices=["naxriscv_mcm", "rocket_mcm"])
+    ap.add_argument("profile", choices=["naxriscv_mcm", "naxriscv_int", "rocket_mcm"])
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--run-id", default="run0", help="label for this run (one JSONL file)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("HARTATTACK_CORES", 8)))
@@ -93,18 +104,40 @@ def main():
     ap.add_argument("--mem-weight", type=float, default=0.5,
                     help="lower bound for MEM/MEM64 weights")
     ap.add_argument("--max-consecutive-memops", type=int, default=None)
+    ap.add_argument("--no-addr-fix", action="store_true",
+                    help="do not correct Hartbreaker's recorded addresses from the NaxRiscv trace")
+    ap.add_argument("--no-keep-traces", action="store_true",
+                    help="do not keep raw NaxRiscv traces under run-data/traces/<run-id>")
     args = ap.parse_args()
 
     design, boosters = _set_profile(args.profile, args)
     out = os.path.join(args.out_dir, args.profile)
     os.makedirs(os.path.join(out, "failures"), exist_ok=True)
+
+    # Our upstream patches (patches/hartbreaker-aca.patch) are switched on by env vars; set them
+    # here so pool workers inherit them.
+    if design == "naxriscv":
+        from hartattack.params.get_designparams import get_design_hartids
+        want = 3 if rp.FUZZ_MCM else 2  # fuzzsim.py simulates 3 harts for MCM, 2 for interrupts
+        have = len(get_design_hartids(design))
+        if have != want:
+            sys.exit(f"simulators/naxriscv/cfg.json has {have} hartids, profile {args.profile} "
+                     f"needs {want}: use scripts/run_campaign.sh (copies the right cfg)")
+        if not args.no_keep_traces:
+            os.environ.setdefault("ACA_KEEP_TRACES", os.path.join(
+                os.path.dirname(os.path.abspath(args.out_dir)), "traces", args.run_id))
+        if rp.FUZZ_MCM and not args.no_addr_fix:
+            os.environ.setdefault("ACA_FIX_ADDRS", "1")
+            os.environ.setdefault("ACA_ADDR_FIX_LOG", os.path.join(out, f"{args.run_id}_addrfix.jsonl"))
     log_path = os.path.join(out, f"{args.run_id}.jsonl")
     meta = dict(profile=args.profile, design=design, run_id=args.run_id,
                 workers=args.workers, fence_weight=args.fence_weight,
                 mem_weight=args.mem_weight,
                 max_consecutive_memops=rp.MAX_N_CONSECUTIVE_MEMOPS,
                 verify=rp.VERIFY_MEMORY_TRACE, use_addr_regs=rp.USE_ADDR_REGS,
-                seed_offset=args.seed_offset, budget_hours=args.budget_hours)
+                seed_offset=args.seed_offset, budget_hours=args.budget_hours,
+                addr_fix=bool(os.environ.get("ACA_FIX_ADDRS")),
+                traces=os.environ.get("ACA_KEEP_TRACES"))
     with open(log_path, "w") as f:
         f.write(json.dumps({"meta": meta}) + "\n")
 

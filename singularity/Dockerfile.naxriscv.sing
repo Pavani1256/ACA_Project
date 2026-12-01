@@ -1,0 +1,5 @@
+# Thin layer on top of upstream's naxriscv:v1 so it runs under Singularity as a normal user.
+# Upstream runs this image as root via Docker; sbt/Java live in /root/.sdkman and the sbt caches
+# in /root. Make them readable+writable for any uid; writes then go to a per-run overlay.
+FROM naxriscv:v1
+RUN chmod 755 /root && chmod -R a+rwX /root /NaxRiscv
