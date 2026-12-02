@@ -41,3 +41,12 @@ that all harts respect; reading 125 and then 134 means 125 <co 134, while readin
 (earlier, same hart) means 134 <co 125. No interleaving or relaxed ordering allows both, and no
 fence is needed for this rule. Compare the `ADDR_MISMATCH` cases (`addr_mismatch_rootcause.md`),
 where the reported violation disappeared once the litmus test described the program that ran.
+
+## Second hit: seed 1151 (same campaign)
+- Program 152 of `night1b`, t_wall 39958 s (11.1 h wall, ~22 core-hours since the run started;
+  ~8.8 h wall / ~17.6 core-hours after the first hit). Evidence: `run-data/n1_hits/seed1151/`.
+- Litmus: hart 1 reads address e as 169, then 138, then 169 (CoRR cycle 138 -> 169 -> 138).
+- Raw trace, all at 0x80007fe0 (so independent of the address correction, although 158 other
+  addresses in this program were corrected): hart 1 load slot 4 (younger) executes early and reads
+  169; hart 2 commits 138; load slot 3 (older) re-executes and reads 138, commits; slot 4 is never
+  re-executed and commits the stale 169. Same mechanism as seed 1030.
