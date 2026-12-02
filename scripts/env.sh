@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Project environment. Source this (do not execute) on the server.
 # Data/bug dirs live in this repo (outside upstream's tree), so upstream's
 # run_docker.sh mounts them. Simulators stay in upstream's default

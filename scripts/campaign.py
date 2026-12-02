@@ -54,7 +54,11 @@ def _set_profile(name, args):
         rp.JIT_SCENARIO = True
         rp.MAX_N_CONSECUTIVE_MEMOPS = 70
         from hartattack.toleratebugs import tolerate_bug_for_bug_timing
-        tolerate_bug_for_bug_timing("naxriscv", "n1", True)  # tolerate known CLINT bug, as upstream
+        # Despite its name, this flag is the N2 TRIGGER: it makes the generator write the CLINT's
+        # MSIP registers with sb instead of sw (geninterruptop.py), and NaxRiscv's CLINT faults on
+        # sub-word stores (paper: "CLINT access size restriction (N2)"). Upstream's N2 setting is on.
+        # --no-clint-tolerance keeps sw: control run without the trigger (notes/n2_results.md).
+        tolerate_bug_for_bug_timing("naxriscv", "n1", not args.no_clint_tolerance)
         return design, boosters  # upstream's TTE weights unchanged (no fence/mem boost)
     elif name == "rocket_mcm":  # control: in-order core, no bug expected
         design = "dualrocket"
@@ -80,12 +84,20 @@ def classify(ret):
         return "mcm_violation"  # Dartagnan: observed outcome forbidden by RVWMO
     if "MCM mismatch" in ret:
         return "mcm_hang" if "hang" in ret else "mcm_mismatch"  # custom solver
-    if "simulation timed out" in ret or "timeout" in ret.lower():
-        return "rtl_timeout"  # likely control-flow bug / hang
+    # upstream's run_rtl prefixes EVERY failed RTL run with "timeout for testcase:", and its TTE
+    # harness counts any of them as N2 ('timeout' in result). Split them by actual cause:
+    if "simulation timed out" in ret:
+        return "rtl_timeout"  # hit Hartbreaker's 10-minute limit
+    if "commited anything since too long" in ret:
+        return "rtl_nocommit"  # NaxRiscv's own watchdog: no instruction committed (hang)
+    if "timeout for testcase" in ret:
+        return "rtl_fail"  # other RTL failure (NO TEST PASS, missing trace, ...)
+    if "timeout" in ret.lower():
+        return "rtl_timeout"
     return "error"
 
 
-BUG_OUTCOMES = {"mcm_violation", "mcm_mismatch", "rtl_timeout"}
+BUG_OUTCOMES = {"mcm_violation", "mcm_mismatch", "rtl_timeout", "rtl_nocommit", "rtl_fail"}
 
 
 def main():
@@ -106,6 +118,9 @@ def main():
     ap.add_argument("--max-consecutive-memops", type=int, default=None)
     ap.add_argument("--no-addr-fix", action="store_true",
                     help="do not correct Hartbreaker's recorded addresses from the NaxRiscv trace")
+    ap.add_argument("--no-clint-tolerance", action="store_true",
+                    help="naxriscv_int CONTROL run: keep MSIP writes as sw instead of upstream's "
+                         "sb, i.e. do not trigger N2")
     ap.add_argument("--no-keep-traces", action="store_true",
                     help="do not keep raw NaxRiscv traces under run-data/traces/<run-id>")
     args = ap.parse_args()
@@ -136,6 +151,7 @@ def main():
                 max_consecutive_memops=rp.MAX_N_CONSECUTIVE_MEMOPS,
                 verify=rp.VERIFY_MEMORY_TRACE, use_addr_regs=rp.USE_ADDR_REGS,
                 seed_offset=args.seed_offset, budget_hours=args.budget_hours,
+                clint_tolerance=(args.profile == "naxriscv_int" and not args.no_clint_tolerance),
                 addr_fix=bool(os.environ.get("ACA_FIX_ADDRS")),
                 traces=os.environ.get("ACA_KEEP_TRACES"))
     with open(log_path, "w") as f:

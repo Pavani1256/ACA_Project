@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Run every litmus test through herd7's RISC-V (RVWMO) model and print whether the
 # `exists` outcome is reachable ("Observation ... Sometimes/Never").
 # Uses a local herd7 if installed, otherwise the Docker image herd7:local

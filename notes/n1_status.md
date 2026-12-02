@@ -36,3 +36,6 @@ write (PPO rule 1 exception), which is not the case here.
 - Naming caveat: upstream's `plot_tte.py` labels the `naxriscv_mcm` time-to-exposure run as "N1",
   but `toleratebugs.py` uses the key "n1" to tolerate a CLINT-timing issue in interrupt runs
   (`naxriscv_int`). Confirm the N1/N2 numbering against the paper's bug table.
+  **Resolved (2026-12-02):** paper Table IV: N1 = illegal load-load re-ordering, N2 = CLINT access
+  size restriction. The "n1" key in `toleratebugs.py` is upstream's internal name; the flag makes MSIP
+  writes `sb`, which is the N2 trigger (see `notes/n2_results.md`).

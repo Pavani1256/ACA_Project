@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Watchdog for one running campaign: prints one line per event, checks every 60 s.
 #   scripts/watch_campaign.sh <profile> <run-id>
 # Events: non-pass outcomes (with a classification for MCM violations), no new result for

@@ -11,9 +11,9 @@
       "upstream_fixes": "address correction from trace (ACA_FIX_ADDRS), see notes/addr_mismatch_rootcause.md"
     },
     "naxriscv_int": {
-      "bug": "N2 = interrupt bug: the core hangs",
-      "verifier": "none (MCM off); interrupt fuzzing, JIT scenarios, SKIP_NO_INTERRUPT, CLINT quirk tolerated (as upstream configure_design('naxriscv_int'))",
-      "signal": "outcome rtl_timeout (simulation hits Hartbreaker's 10-minute limit)",
+      "bug": "N2 = CLINT access size restriction (paper Table IV): sb to the CLINT MSIP raises a store access fault; the generated program then hangs",
+      "verifier": "none (MCM off); interrupt fuzzing, JIT scenarios, SKIP_NO_INTERRUPT, MSIP written with sb via upstream's tolerate_bug_for_bug_timing('naxriscv','n1') flag, which is the N2 trigger (as upstream configure_design('naxriscv_int')); --no-clint-tolerance = control with sw",
+      "signal": "outcome rtl_timeout (10-minute limit) or rtl_nocommit (NaxRiscv watchdog); both are the same CLINT fault, see notes/n2_results.md",
       "simulator_cfg": "campaigns/naxriscv/cfg_int.json (hartids [0,1])"
     }
   },

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # One-time setup: upstream checkout, Docker images, NaxRiscv simulator config, our patches.
 # Needs Docker (user in the docker group), ~50 GB disk, ~1-1.5 h (NaxRiscv only).
 # WITH_ROCKET=1 also builds the Chipyard/Rocket control design (many more hours, very large).

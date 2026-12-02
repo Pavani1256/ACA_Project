@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build the naxriscv:v1 image at a pinned NaxRiscv commit.
 # Upstream's Dockerfile clones NaxRiscv master. The paper's bugs N1/N2 were
 # reported and FIXED upstream, so master may no longer exhibit them.

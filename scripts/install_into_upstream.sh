@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Prepare the upstream checkout (hartbreaker/, upstream commit 414d2f5):
 #  1. apply our patches (patches/hartbreaker-aca.patch), idempotent:
 #     - rtlsim/parsesim.py + mcm/dartagnan.py [ACA-addrfix]: correct Hartbreaker's recorded

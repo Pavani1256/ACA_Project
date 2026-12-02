@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Usage: scripts/run_campaign.sh <profile> [campaign.py options]
 #   profiles: naxriscv_mcm (bug N1) | naxriscv_int (bug N2) | rocket_mcm (control)
 # Examples:
@@ -16,6 +16,7 @@ case "${PROFILE}" in
   naxriscv_int) cp "${PROJECT_DIR}/campaigns/naxriscv/cfg_int.json" "${HARTATTACK_SIMULATORS_DIR}/naxriscv/cfg.json" ;;
   naxriscv_*)   cp "${PROJECT_DIR}/campaigns/naxriscv/cfg.json"     "${HARTATTACK_SIMULATORS_DIR}/naxriscv/cfg.json" ;;
 esac
-"${WORKDIR}/scripts/run_docker.sh" run \
+# via bash: upstream's #!/bin/bash shebang does not exist on e.g. NixOS
+bash "${WORKDIR}/scripts/run_docker.sh" run \
   "cd ${HARTATTACK_ROOT} && python3 -u tests/restricted_campaign/main.py ${PROFILE} \
    --out-dir ${HARTATTACK_DATADIR}/campaigns $*"
